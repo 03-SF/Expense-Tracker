@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 from selenium import webdriver
-from selenium.common.exceptions import StaleElementReferenceException
+from selenium.common.exceptions import StaleElementReferenceException, WebDriverException
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
@@ -70,6 +70,21 @@ def clean_test_data(driver, wait):
     page.delete_all_with_prefix(TEST_PREFIX)
 
 
+def is_gone(element):
+    """Wait condition: True once the element no longer belongs to the page.
+
+    Chrome reports a navigated-away element either as a stale reference or as
+    "Node with given id does not belong to the document", so accept both.
+    """
+    def _check(driver):
+        try:
+            element.is_enabled()
+            return False
+        except WebDriverException:
+            return True
+    return _check
+
+
 def unique_title(label):
     return f"{TEST_PREFIX}{label}-{uuid.uuid4().hex[:8]}"
 
@@ -95,7 +110,7 @@ class TallyPage:
         button = d.find_element(By.ID, "add-btn")
         button.click()
         # Wait for the old page to go away before reading the new one.
-        self.wait.until(EC.staleness_of(button))
+        self.wait.until(is_gone(button))
         self.wait.until(EC.presence_of_element_located((By.ID, "month-total")))
 
     def pick_category(self, label):
@@ -128,7 +143,7 @@ class TallyPage:
         assert row is not None, f"No row found for {title}"
         row.find_element(By.CSS_SELECTOR, "button.delete-btn").click()
         # The old row must disappear before we read the refreshed page.
-        self.wait.until(EC.staleness_of(row))
+        self.wait.until(is_gone(row))
         self.wait.until(EC.presence_of_element_located((By.ID, "month-total")))
 
     def flash_text(self, kind):
@@ -146,5 +161,5 @@ class TallyPage:
                 return
             target = rows[0]
             target.find_element(By.CSS_SELECTOR, "button.delete-btn").click()
-            self.wait.until(EC.staleness_of(target))
+            self.wait.until(is_gone(target))
             self.wait.until(EC.presence_of_element_located((By.ID, "month-total")))
