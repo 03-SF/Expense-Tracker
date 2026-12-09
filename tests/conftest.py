@@ -6,10 +6,12 @@ import uuid
 
 import pytest
 from selenium import webdriver
+from selenium.common.exceptions import StaleElementReferenceException
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support.ui import Select, WebDriverWait
+
 
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:5000").rstrip("/")
 TEST_PREFIX = "selenium-"
@@ -90,11 +92,13 @@ class TallyPage:
         self.pick_category(category_label)
         d.find_element(By.ID, "note").clear()
         d.find_element(By.ID, "note").send_keys(note)
-        d.find_element(By.ID, "add-btn").click()
+        button = d.find_element(By.ID, "add-btn")
+        button.click()
+        # Wait for the old page to go away before reading the new one.
+        self.wait.until(EC.staleness_of(button))
         self.wait.until(EC.presence_of_element_located((By.ID, "month-total")))
 
     def pick_category(self, label):
-        from selenium.webdriver.support.ui import Select
         Select(self.driver.find_element(By.ID, "category")).select_by_visible_text(label)
 
     def amount_of(self, element_id):
@@ -103,7 +107,15 @@ class TallyPage:
         return float(value)
 
     def titles_on_page(self):
-        return [e.text for e in self.driver.find_elements(By.CSS_SELECTOR, ".expense-title")]
+        for _ in range(5):
+            try:
+                return [
+                    e.text
+                    for e in self.driver.find_elements(By.CSS_SELECTOR, ".expense-title")
+                ]
+            except StaleElementReferenceException:
+                time.sleep(0.5)
+        return []
 
     def row_for(self, title):
         for row in self.driver.find_elements(By.CSS_SELECTOR, "tr.expense-row"):
@@ -115,6 +127,8 @@ class TallyPage:
         row = self.row_for(title)
         assert row is not None, f"No row found for {title}"
         row.find_element(By.CSS_SELECTOR, "button.delete-btn").click()
+        # The old row must disappear before we read the refreshed page.
+        self.wait.until(EC.staleness_of(row))
         self.wait.until(EC.presence_of_element_located((By.ID, "month-total")))
 
     def flash_text(self, kind):
@@ -130,5 +144,7 @@ class TallyPage:
             ]
             if not rows:
                 return
-            rows[0].find_element(By.CSS_SELECTOR, "button.delete-btn").click()
+            target = rows[0]
+            target.find_element(By.CSS_SELECTOR, "button.delete-btn").click()
+            self.wait.until(EC.staleness_of(target))
             self.wait.until(EC.presence_of_element_located((By.ID, "month-total")))
