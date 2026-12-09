@@ -1,0 +1,48 @@
+# Local development stack: docker compose up --build -d
+# Run the Selenium tests against it: docker compose --profile test run --rm selenium
+services:
+  db:
+    image: mysql:8.0
+    container_name: tally-db
+    environment:
+      MYSQL_ROOT_PASSWORD: tally_root_pass
+      MYSQL_DATABASE: expense_db
+      MYSQL_USER: tally
+      MYSQL_PASSWORD: tally_pass
+    volumes:
+      - tally-db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-ptally_root_pass"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  app:
+    build: .
+    container_name: tally-app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_NAME: expense_db
+      DB_USER: tally
+      DB_PASSWORD: tally_pass
+      SEED_DEMO: "true"
+    ports:
+      - "5000:5000"
+
+  selenium:
+    profiles: ["test"]
+    build:
+      context: ./tests
+    depends_on:
+      - app
+    shm_size: "1gb"
+    environment:
+      BASE_URL: http://app:5000
+    volumes:
+      - ./reports:/reports
+
+volumes:
+  tally-db-data:

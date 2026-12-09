@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block title %}Tally | {{ month_name }}{% endblock %}
+
+{% block body %}
+<header class="hero">
+  <div class="wrap">
+    <a class="brand" href="{{ url_for('index') }}" aria-label="Tally home">
+      <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="#FFC400"/>
+        <g stroke="#1B1340" stroke-width="3" stroke-linecap="round">
+          <path d="M8 8v16M13 8v16M18 8v16M23 8v16"/>
+          <path d="M5 21L26 11" stroke="#FF3D8B"/>
+        </g>
+      </svg>
+      <span>Tally</span>
+    </a>
+
+    <form method="get" action="{{ url_for('index') }}" class="period" id="period-form">
+      <label for="month">Spent in</label>
+      <span class="select-wrap">
+        <select id="month" name="month" onchange="this.form.submit()">
+          <option value="all" {% if month == 'all' %}selected{% endif %}>All time</option>
+          {% for value, label in month_options %}
+          <option value="{{ value }}" {% if value == month %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </span>
+      {% if category_slug %}<input type="hidden" name="category" value="{{ category_slug }}">{% endif %}
+      <noscript><button type="submit" class="link-btn">Show</button></noscript>
+    </form>
+
+    <p class="total" id="month-total" data-amount="{{ month_total }}">{{ month_total|money }}</p>
+    <p class="count">{{ month_count }} expense{{ '' if month_count == 1 else 's' }} recorded</p>
+
+    <div class="stack" role="img"
+         aria-label="Share of spending by category for {{ month_name }}">
+      {% for row in breakdown if row.total > 0 %}
+      <span style="--w: {{ '%.3f'|format(row.share) }}%; --c: {{ row.color }}"
+            title="{{ row.name }}: {{ row.share_text }}"></span>
+      {% endfor %}
+    </div>
+
+    <ul class="legend">
+      {% for row in breakdown %}
+      {% set is_active = (row.slug == category_slug) %}
+      <li>
+        <a id="total-{{ row.slug }}" data-amount="{{ row.total }}"
+           class="legend-item{% if is_active %} active{% endif %}"
+           style="--c: {{ row.color }}"
+           {% if is_active %}aria-current="true"{% endif %}
+           href="{{ url_for('index', month=month, category=(None if is_active else row.slug)) }}">
+          <span class="legend-name"><i class="dot"></i>{{ row.name }}</span>
+          <span class="legend-amount">{{ row.total|money }}</span>
+          <span class="legend-share">{{ row.share_text }} of the total</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</header>
+
+<main class="wrap">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+  <div class="flashes">
+    {% for kind, message in messages %}
+    <p class="flash flash-{{ kind }}" role="{{ 'alert' if kind == 'error' else 'status' }}">{{ message }}</p>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endwith %}
+
+  <div class="layout">
+    <section class="entry" aria-labelledby="entry-heading">
+      <h2 id="entry-heading">Add an expense</h2>
+      <form method="post" action="{{ url_for('add_expense') }}" id="expense-form" novalidate>
+        <input type="hidden" name="month" value="{{ '' if month == 'all' else month }}">
+
+        <div class="field">
+          <label for="title">What was it for</label>
+          <input id="title" name="title" type="text" maxlength="120" autocomplete="off"
+                 placeholder="Weekly groceries">
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="amount">Amount</label>
+            <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off"
+                   placeholder="1250.00">
+          </div>
+          <div class="field">
+            <label for="spent_on">Date</label>
+            <input id="spent_on" name="spent_on" type="date" value="{{ today }}">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="category">Category</label>
+          <span class="select-wrap select-wrap-form">
+            <select id="category" name="category_id">
+              {% for c in categories %}
+              <option value="{{ c.id }}">{{ c.name }}</option>
+              {% endfor %}
+            </select>
+          </span>
+        </div>
+
+        <div class="field">
+          <label for="note">Note <span class="optional">(optional)</span></label>
+          <input id="note" name="note" type="text" maxlength="255" autocomplete="off">
+        </div>
+
+        <button type="submit" class="btn" id="add-btn">Save expense</button>
+      </form>
+    </section>
+
+    <section class="ledger" aria-labelledby="ledger-heading">
+      <div class="ledger-head">
+        <h2 id="ledger-heading">
+          {% if active_category %}{{ active_category.name }} expenses{% else %}All expenses{% endif %}
+        </h2>
+        <p class="shown">
+          <span id="shown-count">{{ shown_count }}</span>
+          {{ 'entry' if shown_count == 1 else 'entries' }} in {{ month_name }},
+          <strong id="grand-total" data-amount="{{ shown_total }}">{{ shown_total|money }}</strong>
+          {% if active_category %}
+          <a class="clear" id="clear-filter" href="{{ url_for('index', month=month) }}">Show every category</a>
+          {% endif %}
+        </p>
+      </div>
+
+      {% if expenses %}
+      <table class="expenses" id="expense-table">
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">Expense</th>
+            <th scope="col">Category</th>
+            <th scope="col" class="num">Amount</th>
+            <th scope="col"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for e in expenses %}
+          <tr class="expense-row" data-id="{{ e.id }}">
+            <td class="c-date">{{ e.spent_on|shortdate }}</td>
+            <td class="c-title">
+              <span class="expense-title">{{ e.title }}</span>
+              {% if e.note %}<span class="expense-note">{{ e.note }}</span>{% endif %}
+            </td>
+            <td class="c-cat">
+              <span class="pill expense-category" style="--c: {{ e.color }}"><i class="dot"></i>{{ e.category }}</span>
+            </td>
+            <td class="c-amount num expense-amount" data-amount="{{ e.amount }}">{{ e.amount|money }}</td>
+            <td class="c-act">
+              <form method="post" action="{{ url_for('delete_expense', expense_id=e.id) }}">
+                <input type="hidden" name="month" value="{{ '' if month == 'all' else month }}">
+                <input type="hidden" name="category" value="{{ category_slug }}">
+                <button type="submit" class="delete-btn" aria-label="Delete {{ e.title }}">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if shown_count > row_limit %}
+      <p class="limit-note">Showing the latest {{ row_limit }} entries. Pick a month or category to narrow the list.</p>
+      {% endif %}
+      {% else %}
+      <div class="empty" id="empty-state">
+        <p class="empty-title">Nothing recorded for {{ month_name }}{% if active_category %} under {{ active_category.name }}{% endif %}.</p>
+        <p>Use the form to add your first expense, or pick another month from the top of the page.</p>
+      </div>
+      {% endif %}
+    </section>
+  </div>
+</main>
+{% endblock %}
