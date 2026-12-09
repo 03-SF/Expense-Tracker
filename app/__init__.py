@@ -271,5 +271,3 @@ def register_routes(app):
         except pymysql.MySQLError:
             return jsonify(status="unavailable"), 503
         return jsonify(status="ok")
-
-print(undefined_name_xyz)
